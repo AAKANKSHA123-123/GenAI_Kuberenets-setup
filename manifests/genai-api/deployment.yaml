@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: genai-api
+  labels:
+    app: genai-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: genai-api
+  template:
+    metadata:
+      labels:
+        app: genai-api
+    spec:
+      containers:
+      - name: genai-api
+        image: gcr.io/fluted-curve-467905-f3/genai-api:latest
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: MONGODB_URI
+          value: "mongodb://mongodb:27017/genai_metadata"
+        - name: QDRANT_HOST
+          value: "qdrant"
+        - name: QDRANT_PORT
+          value: "6333"
+        - name: MODEL_BROKER_URL
+          value: "http://model-broker:8080"
+        - name: PORT
+          value: "8000"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+

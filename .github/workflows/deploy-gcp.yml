@@ -1,0 +1,130 @@
+name: Deploy GenAI App to GCP
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+
+env:
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  GKE_CLUSTER: genai-cluster
+  GKE_ZONE: us-central1-a
+  REGISTRY: gcr.io
+  IMAGE_PREFIX: ${{ secrets.GCP_PROJECT_ID }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for GCR
+        run: gcloud auth configure-docker
+
+      - name: Build and push genai-api
+        working-directory: ./apps/genai-api
+        run: |
+          docker build -t $REGISTRY/$IMAGE_PREFIX/genai-api:${{ github.sha }} .
+          docker push $REGISTRY/$IMAGE_PREFIX/genai-api:${{ github.sha }}
+          docker tag $REGISTRY/$IMAGE_PREFIX/genai-api:${{ github.sha }} $REGISTRY/$IMAGE_PREFIX/genai-api:latest
+          docker push $REGISTRY/$IMAGE_PREFIX/genai-api:latest
+
+      - name: Build and push genai-web
+        working-directory: ./apps/genai-web
+        run: |
+          docker build -t $REGISTRY/$IMAGE_PREFIX/genai-web:${{ github.sha }} .
+          docker push $REGISTRY/$IMAGE_PREFIX/genai-web:${{ github.sha }}
+          docker tag $REGISTRY/$IMAGE_PREFIX/genai-web:${{ github.sha }} $REGISTRY/$IMAGE_PREFIX/genai-web:latest
+          docker push $REGISTRY/$IMAGE_PREFIX/genai-web:latest
+
+      - name: Build and push model-broker
+        working-directory: ./apps/model-broker
+        run: |
+          docker build -t $REGISTRY/$IMAGE_PREFIX/model-broker:${{ github.sha }} .
+          docker push $REGISTRY/$IMAGE_PREFIX/model-broker:${{ github.sha }}
+          docker tag $REGISTRY/$IMAGE_PREFIX/model-broker:${{ github.sha }} $REGISTRY/$IMAGE_PREFIX/model-broker:latest
+          docker push $REGISTRY/$IMAGE_PREFIX/model-broker:latest
+
+  deploy-dev:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/develop'
+    environment: dev
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure kubectl
+        run: |
+          gcloud container clusters get-credentials $GKE_CLUSTER --zone $GKE_ZONE --project $PROJECT_ID
+
+      - name: Update image tags
+        run: |
+          export REGISTRY=$REGISTRY
+          export IMAGE_PREFIX=$IMAGE_PREFIX
+          export SHA=${{ github.sha }}
+          envsubst < env/dev/values/images.yaml.template > env/dev/values/images.yaml
+
+      - name: Deploy to GKE
+        run: |
+          kubectl apply -k env/dev/
+
+  deploy-qa:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: qa
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure kubectl
+        run: |
+          gcloud container clusters get-credentials $GKE_CLUSTER --zone $GKE_ZONE --project $PROJECT_ID
+
+      - name: Update image tags
+        run: |
+          export REGISTRY=$REGISTRY
+          export IMAGE_PREFIX=$IMAGE_PREFIX
+          export SHA=${{ github.sha }}
+          envsubst < env/qa/values/images.yaml.template > env/qa/values/images.yaml
+
+      - name: Deploy to GKE
+        run: |
+          kubectl apply -k env/qa/
+

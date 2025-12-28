@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: genai-web
+  labels:
+    app: genai-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: genai-web
+  template:
+    metadata:
+      labels:
+        app: genai-web
+    spec:
+      containers:
+      - name: genai-web
+        image: gcr.io/fluted-curve-467905-f3/genai-web:latest
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: NEXT_PUBLIC_API_URL
+          value: "http://genai-api:8000"
+        - name: PORT
+          value: "3000"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
